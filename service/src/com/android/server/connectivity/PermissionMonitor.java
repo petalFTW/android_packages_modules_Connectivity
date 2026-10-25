@@ -114,6 +114,7 @@ public class PermissionMonitor {
     private final Dependencies mDeps;
     private final Context mContext;
     private final BpfNetMaps mBpfNetMaps;
+    private final Handler mHandler;
     private final HandlerThread mThread;
 
     private static final ProcessShim sProcessShim = ProcessShimImpl.newInstance();
@@ -328,13 +329,13 @@ public class PermissionMonitor {
         mContext = context;
         mBpfNetMaps = bpfNetMaps;
         mThread = thread;
-        if (BpfNetMaps.isAtLeast25Q2()) {
-            // Local net restrictions is supported as a developer opt-in starting in Android B.
-            // This listener should finish registration by the time the system has completed
-            // boot setup such that any changes to runtime permissions for local network
-            // restrictions can only occur after this registration has completed.
-            mPackageManager.addOnPermissionsChangeListener(mPermissionChangeListener);
-        }
+        mHandler = new Handler(thread.getLooper());
+        // The listener updates the INTERNET traffic permission of an app whenever any of its
+        // runtime permissions changes, and also handles local network restrictions which is
+        // supported as a developer opt-in starting in Android B. This listener should finish
+        // registration by the time the system has completed boot setup such that any changes
+        // to runtime permissions can only occur after this registration has completed.
+        mPackageManager.addOnPermissionsChangeListener(mPermissionChangeListener);
         mUseBroadcastReceiveHelper = mDeps.isFeatureNotChickenedOut(
                 mContext, USE_BROADCAST_RECEIVE_HELPER_FOR_PERMISSION_MONITOR);
         if (!mUseBroadcastReceiveHelper) {
@@ -1489,6 +1490,21 @@ public class PermissionMonitor {
                     mDeps.logPermissionChangeListenerLatency(durationMicros);
                 }
             }
+            // The runtime permission grant may have changed the INTERNET permission state of
+            // the app, so update the traffic permission pushed to netd accordingly. This
+            // needs to run on the handler thread since it talks to netd.
+            mHandler.post(() -> {
+                // Skip if the monitor is not initialized yet or the user is gone. The
+                // package events processed during initialization will push the correct
+                // state for those cases anyway.
+                if (!mUsersTrafficPermissions.containsKey(
+                        UserHandle.getUserHandleForUid(uid))) {
+                    return;
+                }
+                updateAppIdTrafficPermission(uid);
+                final int appId = UserHandle.getAppId(uid);
+                sendPackagePermissionsForAppId(appId, getAppIdTrafficPermission(appId));
+            });
         }
     }
 }

@@ -2484,11 +2484,13 @@ public class ConnectivityService extends IConnectivityManager.Stub
         mInterfaceTracker = mDeps.getInterfaceTracker(mContext);
         mBpfNetMaps = mDeps.getBpfNetMaps(mContext, netd, mInterfaceTracker);
         mHandlerThread = mDeps.makeHandlerThread("ConnectivityServiceThread");
+        // PermissionMonitor's constructor creates a Handler on mHandlerThread's looper,
+        // so the thread must be started first.
+        mHandlerThread.start();
         mPermissionMonitorDeps = mPermDeps;
         mPermissionMonitor =
                 new PermissionMonitor(mContext, mNetd, mBpfNetMaps, mPermissionMonitorDeps,
                         mHandlerThread);
-        mHandlerThread.start();
         mHandler = new InternalHandler(mHandlerThread.getLooper());
         mTrackerHandler = new NetworkStateTrackerHandler(mHandlerThread.getLooper());
         mConnectivityDiagnosticsHandler =

@@ -13,3 +13,4 @@
 
 # Vim temporary files
 **/*.swp
+*.md
